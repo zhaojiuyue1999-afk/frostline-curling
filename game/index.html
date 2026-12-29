@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FROSTLINE — Championship Curling</title>
+<title>FROSTLINE — Championship Curling</title><meta name="description" content="FROSTLINE: a complete offline curling game — drag to throw, sweep to stretch the stone, 4 ends against an AI rival with real scoring and hammer.">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#07111f;color:#eaf4ff;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;overflow:hidden}
 #wrap{display:flex;height:100vh} #side{width:300px;padding:18px;background:linear-gradient(180deg,#0b1d33,#07111f);border-right:1px solid #1e3a5c;display:flex;flex-direction:column;gap:12px}
@@ -24,7 +24,7 @@ select{background:#0b1d33;color:#fff;border:1px solid #2b5d8f;border-radius:8px;
 <div class="row"><button id="spinL">↺ Curl left</button><button id="spin0" class="on">Straight</button><button id="spinR">Curl right ↻</button></div>
 <div class="row"><button id="new">New match</button><button id="sound" class="on">Sound on</button><button id="help">How to play</button></div>
 <div class="sub">Keys: <span class="kbd">←→</span> fine aim · <span class="kbd">Q/E</span> curl · <span class="kbd">SPACE</span> sweep · <span class="kbd">R</span> restart</div>
-</aside><main id="stage"><canvas id="c"></canvas></main></div>
+</aside><main id="stage"><canvas id="c" role="img" aria-label="Curling sheet: house, stones and sweep trails"></canvas></main></div>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');let W,H,DPR=1;
 function resize(){DPR=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);
