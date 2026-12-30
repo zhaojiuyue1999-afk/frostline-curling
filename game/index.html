@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FROSTLINE — Championship Curling</title><meta name="description" content="FROSTLINE: a complete offline curling game — drag to throw, sweep to stretch the stone, 4 ends against an AI rival with real scoring and hammer.">
+<title>FROSTLINE — Championship Curling</title><!-- FROSTLINE: original offline curling, drag-throw + sweeping + AI rival --><meta name="description" content="FROSTLINE: a complete offline curling game — drag to throw, sweep to stretch the stone, 4 ends against an AI rival with real scoring and hammer.">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#07111f;color:#eaf4ff;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;overflow:hidden}
 #wrap{display:flex;height:100vh} #side{width:300px;padding:18px;background:linear-gradient(180deg,#0b1d33,#07111f);border-right:1px solid #1e3a5c;display:flex;flex-direction:column;gap:12px}
@@ -11,6 +11,7 @@ select{background:#0b1d33;color:#fff;border:1px solid #2b5d8f;border-radius:8px;
 #stage{flex:1;position:relative}canvas{width:100%;height:100%;display:block}
 .kbd{background:#162f4d;border-radius:5px;padding:1px 6px;font-size:12px}
 @media(max-width:900px){#side{width:230px}}
+body.demo #side{display:none} /* screenshot/demo mode: full-width arena, HUD moves on-canvas */
 </style></head><body><div id="wrap">
 <aside id="side">
 <h1>FROST<span>LINE</span></h1><div class="sub">Championship curling. Read the ice, call the curl, sweep it home.</div>
@@ -30,7 +31,10 @@ const cv=document.getElementById('c'),ctx=cv.getContext('2d');let W,H,DPR=1;
 function resize(){DPR=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);
 // Sheet geometry (logical units, scaled to fit)
 const SHEET={w:460,h:980};let scale=1,ox=0,oy=0;
-function geom(){scale=Math.min(W/(SHEET.w+40),H/(SHEET.h+40));ox=(W-SHEET.w*scale)/2;oy=(H-SHEET.h*scale)/2}
+// Camera: normal play shows the whole sheet; demo scenes zoom onto the action
+// so the ice fills the frame instead of sitting as a thin strip.
+let DEMO=0,VIEW={cx:230,cy:490,z:1},LABEL='',FROZEN=false;
+function geom(){scale=Math.min(W/(SHEET.w+40),H/(SHEET.h+40))*VIEW.z;ox=W/2-VIEW.cx*scale;oy=H/2-VIEW.cy*scale}
 const X=x=>ox+x*scale,Y=y=>oy+y*scale,S=v=>v*scale;
 const HOUSE={x:230,y:190,r:118},TEE=190,HOG=430,BACK=64,STONE_R=19,START={x:230,y:880};
 let stones=[],trails=[],particles=[],state='aim',turn='red',end=1,score={red:0,yellow:0},hammer='red',thrown={red:0,yellow:0},PER=6,ENDS=4;
@@ -80,7 +84,7 @@ function scoreEnd(){let inH=stones.map(s=>({s,d:Math.hypot(s.x-HOUSE.x,s.y-HOUSE
  if(winner)hammer=winner==='red'?'yellow':'red';
  setTimeout(()=>{end++;startEnd()},2600)}
 // physics
-function step(dt){let any=false;
+function step(dt){if(FROZEN)return;let any=false;
  for(let s of stones){if(!s.moving)continue;any=true;let sp=Math.hypot(s.vx,s.vy);if(sp<4){s.moving=false;continue}
   let fr=sweeping&&s.team===turn?42:95; // sweeping cuts friction
   let curl=s.spin*(sweeping?7:20)*(sp/500);
@@ -111,6 +115,10 @@ function drawStone(s){let x=X(s.x),y=Y(s.y),r=S(STONE_R);
  ctx.fillStyle='#22384f';ctx.beginPath();ctx.arc(x,y,r*.16,0,7);ctx.fill()}
 function draw(){geom();ctx.clearRect(0,0,W,H);
  let bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#0a1a2e');bg.addColorStop(1,'#050d18');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ // aurora over the arena (title promise: curling under the aurora)
+ for(let b=0;b<3;b++){ctx.beginPath();for(let x=0;x<=W;x+=16){let y=36+b*30+Math.sin(x/210+b*1.7)*22;x?ctx.lineTo(x,y):ctx.moveTo(x,y)}
+  ctx.strokeStyle=['rgba(56,225,255,.30)','rgba(80,255,190,.22)','rgba(150,120,255,.18)'][b];ctx.lineWidth=26-b*6;ctx.lineCap='round';ctx.stroke()}
+ ctx.fillStyle='rgba(255,255,255,.8)';for(let i=0;i<90;i++){ctx.fillRect((i*173)%W,(i*97)%150,2,2)}
  ctx.save();if(shake>0){ctx.translate(Math.random()*shake-shake/2,Math.random()*shake-shake/2);shake*=.85}
  // sheet
  let g=ctx.createLinearGradient(0,oy,0,oy+SHEET.h*scale);g.addColorStop(0,'#dff2ff');g.addColorStop(.5,'#bfe3f7');g.addColorStop(1,'#e8f7ff');
@@ -144,11 +152,21 @@ function draw(){geom();ctx.clearRect(0,0,W,H);
   ctx.fillStyle='#f5b921';ctx.fillRect(S(-26),S(-5),S(52),S(10));ctx.strokeStyle='#8a5a2b';ctx.lineWidth=S(6);
   ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(S(34),S(52));ctx.stroke();ctx.restore();
   ctx.fillStyle='#0e5a8c';ctx.font='800 '+S(20)+'px system-ui';ctx.textAlign='center';ctx.fillText('SWEEP!',X(mv.x),Y(mv.y-44));ctx.textAlign='left'}
- // HUD on sheet
- ctx.fillStyle='rgba(7,25,44,.88)';ctx.beginPath();ctx.roundRect(X(10),Y(SHEET.h-58),S(440),S(46),S(12));ctx.fill();
- ctx.fillStyle='#fff';ctx.font='800 '+S(19)+'px system-ui';
- ctx.fillText('END '+Math.min(end,ENDS)+'   🔴 '+score.red+'  –  '+score.yellow+' 🟡   Hammer: '+(hammer==='red'?'YOU':'RIVAL'),X(24),Y(SHEET.h-28));
- ctx.restore()}
+ ctx.restore();
+ // Title, scene label and HUD in screen space, drawn last so the zoomed
+ // sheet can never cover the end, score or hammer in screenshots.
+ ctx.fillStyle='rgba(7,25,44,.88)';ctx.beginPath();ctx.roundRect(18,16,342,62,14);ctx.fill();
+ ctx.fillStyle='#eaf4ff';ctx.font='800 26px system-ui';ctx.fillText('FROSTLINE',34,46);
+ ctx.fillStyle='#9fc3e8';ctx.font='600 14px system-ui';ctx.fillText('Championship curling under the aurora',34,68);
+ if(LABEL){ctx.fillStyle='rgba(7,25,44,.88)';ctx.beginPath();ctx.roundRect(W-348,16,330,62,14);ctx.fill();
+  ctx.fillStyle='#ffd23f';ctx.font='900 30px system-ui';ctx.textAlign='center';ctx.fillText(LABEL,W-183,58);ctx.textAlign='left'}
+ ctx.fillStyle='rgba(7,25,44,.92)';ctx.beginPath();ctx.roundRect(W/2-330,H-64,660,48,14);ctx.fill();
+ ctx.fillStyle='#fff';ctx.font='800 21px system-ui';ctx.textAlign='center';
+ ctx.fillText('END '+Math.min(end,ENDS)+' / '+ENDS+'    RED '+score.red+'  –  '+score.yellow+' YELLOW    Hammer: '+(hammer==='red'?'YOU':'RIVAL')+'    Stones left '+(PER-thrown.red)+'–'+(PER-thrown.yellow),W/2,H-33);
+ ctx.textAlign='left';
+ if(state==='over'){ctx.fillStyle='rgba(7,25,44,.92)';ctx.beginPath();ctx.roundRect(W/2-300,92,600,64,16);ctx.fill();
+  ctx.fillStyle='#ffd23f';ctx.font='900 30px system-ui';ctx.textAlign='center';
+  ctx.fillText(score.red>score.yellow?'YOU WIN THE MATCH  '+score.red+' – '+score.yellow:score.red<score.yellow?'RIVAL WINS  '+score.red+' – '+score.yellow:'TIED  '+score.red+' – '+score.yellow,W/2,133);ctx.textAlign='left'}}
 let last=performance.now();function loop(t){let dt=Math.min(.033,(t-last)/1000);last=t;step(dt);draw();requestAnimationFrame(loop)}
 // input
 function toSheet(e){let r=cv.getBoundingClientRect();return{x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}}
@@ -165,19 +183,26 @@ addEventListener('keydown',e=>{if(e.code==='Space'){sweeping=true;e.preventDefau
  if(e.key==='r'||e.key==='R')newMatch()});
 addEventListener('keyup',e=>{if(e.code==='Space')sweeping=false});
 resize();newMatch();
-// Demo scene for screenshots: ?demo=1 shows a live end in progress
-if(location.search.includes('demo')){
- score={red:3,yellow:2};end=3;hammer='red';thrown={red:4,yellow:4};turn='red';state='aim';spin=1;
- stones=[{x:218,y:176,team:'red',vx:0,vy:0,moving:false,rot:1,touched:true},
- {x:262,y:214,team:'yellow',vx:0,vy:0,moving:false,rot:2,touched:true},
- {x:196,y:238,team:'red',vx:0,vy:0,moving:false,rot:3,touched:true},
- {x:300,y:150,team:'yellow',vx:0,vy:0,moving:false,rot:4,touched:true},
- {x:230,y:352,team:'yellow',vx:0,vy:0,moving:false,rot:5,touched:true},
- {x:172,y:392,team:'red',vx:0,vy:0,moving:false,rot:6,touched:true}];
- for(let i=0;i<70;i++)trails.push({x:230+Math.sin(i/9)*26,y:860-i*9.5,a:.55,team:'red'});
- msg('<b>End 3, you trail by one stone in the house.</b> Curl right, draw weight, sweep it home.');
+// Demo scenes for screenshots: ?demo=1..4, four distinct frozen moments
+DEMO=+(new URLSearchParams(location.search).get('demo')||0);
+if(DEMO>=1&&DEMO<=4){document.body.classList.add('demo');FROZEN=true;
+ const st=(x,y,team,rot=1,moving=false)=>({x,y,team,vx:0,vy:moving?-160:0,moving,rot,touched:true,spin:1});
+ const trail=(n,y0,dy,amp=.55)=>{for(let i=0;i<n;i++)trails.push({x:230+Math.sin(i/9)*26,y:y0-i*dy,a:amp,team:'red'})};
+ if(DEMO===1){LABEL='DRAW SHOT';VIEW={cx:230,cy:400,z:1.55};score={red:2,yellow:2};end=2;hammer='red';thrown={red:3,yellow:4};turn='red';state='aim';spin=1;
+  stones=[st(218,176,'red',1),st(262,214,'yellow',2),st(196,238,'red',3),st(300,150,'yellow',4),st(230,352,'yellow',5)];trail(60,830,8);
+  msg('<b>End 2, tied.</b> Curl right, draw weight, sweep it home.');}
+ if(DEMO===2){LABEL='SWEEP!';VIEW={cx:230,cy:540,z:1.55};score={red:3,yellow:4};end=3;hammer='yellow';thrown={red:5,yellow:5};turn='red';state='slide';spin=1;sweeping=true;
+  stones=[st(246,512,'red',2,true),st(214,182,'yellow',1),st(258,226,'red',3),st(196,248,'yellow',4),st(230,356,'yellow',5)];trail(70,860,5);
+  for(let i=0;i<26;i++)particles.push({x:246+(Math.random()*44-22),y:540+Math.random()*30,vx:0,vy:40,l:.9});
+  msg('<b>End 3.</b> Sweeping stretches the stone farther and straighter.');}
+ if(DEMO===3){LABEL='TAKEOUT';VIEW={cx:230,cy:270,z:1.8};score={red:5,yellow:5};end=4;hammer='red';thrown={red:5,yellow:6};turn='red';state='slide';spin=-1;
+  stones=[st(238,238,'red',1,true),st(232,196,'yellow',2),st(196,232,'red',3),st(286,168,'yellow',4),st(176,164,'red',5)];trail(46,620,8.5);
+  for(let i=0;i<18;i++)particles.push({x:235+(Math.random()*50-25),y:215+(Math.random()*40-20),vx:0,vy:0,l:.95});
+  msg('<b>Final end, tied.</b> Takeout weight on the shot stone.');}
+ if(DEMO===4){LABEL='MATCH POINT';VIEW={cx:230,cy:320,z:1.65};score={red:6,yellow:4};end=4;hammer='red';thrown={red:6,yellow:6};turn='red';state='over';spin=0;
+  stones=[st(228,188,'red',1),st(252,214,'red',2),st(206,222,'yellow',3),st(286,176,'yellow',4),st(188,168,'red',5),st(230,330,'yellow',6)];trail(54,760,8);
+  msg('<b>Final: You 6 – 4 Rival.</b> You win the match!');}
  sync();
 }
-
 requestAnimationFrame(loop);
 </script></body></html>

@@ -12,7 +12,7 @@ rival that guards, draws and takes out, over 4 ends with real scoring and hammer
 
 ```sh
 # play: open game/index.html in a desktop browser (offline, no server)
-node main.ts   # writes out/dossier.json
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts   # writes out/dossier.json
 ```
 
 Controls: mouse drag + release to throw · SPACE / mouse hold to sweep ·
