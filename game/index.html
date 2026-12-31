@@ -39,10 +39,17 @@ const X=x=>ox+x*scale,Y=y=>oy+y*scale,S=v=>v*scale;
 const HOUSE={x:230,y:190,r:118},TEE=190,HOG=430,BACK=64,STONE_R=19,START={x:230,y:880};
 let stones=[],trails=[],particles=[],state='aim',turn='red',end=1,score={red:0,yellow:0},hammer='red',thrown={red:0,yellow:0},PER=6,ENDS=4;
 let aim={x:230,y:640},drag=null,power=0,spin=0,sweeping=false,shake=0,msgT=0,soundOn=true,aiTimer=0,lastScore=null;
+// Juice (make-it-juicy): easing/tweens, score pop-ups, pitch-varied sound.
+// Feedback only — rules, physics and scoring are unchanged.
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const easeOutCubic=t=>1-Math.pow(1-t,3),easeOutBack=t=>{const c=1.70158;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)};
+let popups=[],hitCombo=0;
+function spawnPopup(x,y,text,color='#ffd23f',big=false){popups.push({x,y,text,color,big,t:0,life:big?1.8:1.1})}
+function stepPopups(dt){for(let p of popups)p.t+=dt;popups=popups.filter(p=>p.t<p.life);hitCombo=Math.max(0,hitCombo-dt*1.5)}
 const $=id=>document.getElementById(id);
 function msg(t){$('msg').innerHTML=t}
-let AC=null;function beep(f,d=.08,g=.05,type='sine'){if(!soundOn)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();let o=AC.createOscillator(),gn=AC.createGain();o.type=type;o.frequency.value=f;gn.gain.setValueAtTime(g,AC.currentTime);gn.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
-function noise(d=.15,g=.08){if(!soundOn)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();let b=AC.createBuffer(1,AC.sampleRate*d,AC.sampleRate),ch=b.getChannelData(0);for(let i=0;i<ch.length;i++)ch[i]=(Math.random()*2-1)*(1-i/ch.length);let s=AC.createBufferSource();s.buffer=b;let f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=900;let gn=AC.createGain();gn.gain.value=g;s.connect(f).connect(gn).connect(AC.destination);s.start()}catch(e){}}
+let AC=null;function beep(f,d=.08,g=.05,type='sine'){if(!soundOn)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();let o=AC.createOscillator(),gn=AC.createGain();o.type=type;let pitch=1+(Math.random()*.12-.06)+Math.min(hitCombo,6)*.04;o.frequency.value=f*pitch;gn.gain.setValueAtTime(g,AC.currentTime);gn.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+function noise(d=.15,g=.08){if(!soundOn)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();let b=AC.createBuffer(1,AC.sampleRate*d,AC.sampleRate),ch=b.getChannelData(0);for(let i=0;i<ch.length;i++)ch[i]=(Math.random()*2-1)*(1-i/ch.length);let s=AC.createBufferSource();s.buffer=b;s.playbackRate.value=1+(Math.random()*.16-.08);let f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=900;let gn=AC.createGain();gn.gain.value=g;s.connect(f).connect(gn).connect(AC.destination);s.start()}catch(e){}}
 function newMatch(){stones=[];trails=[];particles=[];end=1;score={red:0,yellow:0};hammer='red';startEnd();msg('New match. You have the hammer — last stone of the end. Drag back and release to throw.')}
 function startEnd(){stones=[];trails=[];thrown={red:0,yellow:0};turn=hammer==='red'?'yellow':'red';state='aim';lastScore=null;sync();maybeAI()}
 function sync(){$('end').textContent=Math.min(end,ENDS)+' / '+ENDS;$('sr').textContent=score.red;$('sy').textContent=score.yellow;
@@ -54,7 +61,7 @@ function setSpin(v){spin=v;sync()}
 $('spinL').onclick=()=>setSpin(-1);$('spin0').onclick=()=>setSpin(0);$('spinR').onclick=()=>setSpin(1);
 $('new').onclick=newMatch;$('sound').onclick=e=>{soundOn=!soundOn;e.target.textContent='Sound '+(soundOn?'on':'off');e.target.classList.toggle('on',soundOn)};
 $('help').onclick=()=>msg('<b>How to play</b><br>1) Drag back from the stone — longer drag = more power. The dotted line previews the curl.<br>2) Pick curl with Q/E or the buttons.<br>3) Release to throw, then hold SPACE / mouse to sweep: less friction, less curl.<br>4) Closest stone to the button scores; every stone of yours closer than their best also counts. 4 ends, hammer flips to the team that did not score.');
-function throwStone(team,angle,pw,sp){let sp2=150+pw*260;let st={x:START.x,y:START.y,vx:Math.sin(angle)*sp2,vy:-Math.cos(angle)*sp2,team,spin:sp,moving:true,rot:Math.random()*6};stones.push(st);thrown[team]++;state='slide';power=0;noise(.25,.06);sync();return st}
+function throwStone(team,angle,pw,sp){let sp2=150+pw*260;let st={x:START.x,y:START.y,vx:Math.sin(angle)*sp2,vy:-Math.cos(angle)*sp2,team,spin:sp,moving:true,rot:Math.random()*6};st.born=performance.now();stones.push(st);thrown[team]++;state='slide';power=0;noise(.25,.06);sync();return st}
 function aiThrow(){let diff=+$('diff').value;let err=[.055,.028,.012][diff],perr=[.09,.05,.022][diff];
  // choose target: guard / draw / takeout depending on house
  let mine=stones.filter(s=>s.team==='yellow'),theirs=stones.filter(s=>s.team==='red');
@@ -78,13 +85,15 @@ function scoreEnd(){let inH=stones.map(s=>({s,d:Math.hypot(s.x-HOUSE.x,s.y-HOUSE
  let pts=0,winner=null;
  if(inH.length){winner=inH[0].s.team;let opp=inH.find(o=>o.s.team!==winner);let lim=opp?opp.d:1e9;pts=inH.filter(o=>o.s.team===winner&&o.d<lim).length;score[winner]+=pts}
  lastScore={winner,pts};state='endpause';sync();beep(winner==='red'?880:330,.25,.07,'triangle');
+ spawnPopup(HOUSE.x,HOUSE.y-HOUSE.r-26,winner?('+'+pts+' '+(winner==='red'?'YOU':'RIVAL')):'BLANK END',winner==='red'?'#ff8a98':winner==='yellow'?'#ffd23f':'#cfe9ff',true);
+ if(winner)for(let k=0;k<(reducedMotion?4:26);k++)particles.push({x:HOUSE.x+(Math.random()*160-80),y:HOUSE.y+(Math.random()*120-60),vx:Math.random()*90-45,vy:-40-Math.random()*70,l:1});
  if(end>=ENDS){let w=score.red>score.yellow?'🏆 You win the match!':score.red<score.yellow?'Rival takes the match.':'A dead tie — honours even.';
   msg('<b>Final: You '+score.red+' – '+score.yellow+' Rival.</b><br>'+w+' Press New match to play again.');state='over';return}
  msg(winner?('<b>'+(winner==='red'?'You score':'Rival scores')+' '+pts+'</b> in end '+end+'. Next end starting…'):'Blank end — no score. Hammer stays. Next end starting…');
  if(winner)hammer=winner==='red'?'yellow':'red';
  setTimeout(()=>{end++;startEnd()},2600)}
 // physics
-function step(dt){if(FROZEN)return;let any=false;
+function step(dt){stepPopups(dt);if(FROZEN)return;let any=false;
  for(let s of stones){if(!s.moving)continue;any=true;let sp=Math.hypot(s.vx,s.vy);if(sp<4){s.moving=false;continue}
   let fr=sweeping&&s.team===turn?42:95; // sweeping cuts friction
   let curl=s.spin*(sweeping?7:20)*(sp/500);
@@ -98,14 +107,14 @@ function step(dt){if(FROZEN)return;let any=false;
   if(d>0&&d<STONE_R*2){let nx=dx/d,ny=dy/d,ov=(STONE_R*2-d)/2;a.x-=nx*ov;a.y-=ny*ov;b.x+=nx*ov;b.y+=ny*ov;
    let rvx=b.vx-a.vx,rvy=b.vy-a.vy,vn=rvx*nx+rvy*ny;
    if(vn<0){let imp=-vn*.96;a.vx-=imp*nx;a.vy-=imp*ny;b.vx+=imp*nx;b.vy+=imp*ny;a.moving=b.moving=true;a.touched=b.touched=true;
-    shake=Math.min(6,Math.abs(vn)/60);noise(.12,.12);beep(190,.07,.06,'triangle');
-    for(let k=0;k<10;k++)particles.push({x:(a.x+b.x)/2,y:(a.y+b.y)/2,vx:Math.random()*160-80,vy:Math.random()*160-80,l:1})}}}
+    hitCombo+=1;shake=reducedMotion?0:Math.min(6,Math.abs(vn)/60);noise(.12,.12);beep(190,.07,.06,'triangle');if(Math.abs(vn)>190)spawnPopup((a.x+b.x)/2,(a.y+b.y)/2-34,'TAKEOUT!','#38e1ff');
+    for(let k=0;k<(reducedMotion?3:10);k++)particles.push({x:(a.x+b.x)/2,y:(a.y+b.y)/2,vx:Math.random()*160-80,vy:Math.random()*160-80,l:1})}}}
  for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt*1.6}particles=particles.filter(p=>p.l>0);
  for(let t of trails)t.a-=dt*.25;trails=trails.filter(t=>t.a>0);
  if(state==='slide'&&!stones.some(s=>s.moving))endOfSlide();
  if(state==='aiwait'){if(--aiTimer<=0)aiThrow()}
 }
-function drawStone(s){let x=X(s.x),y=Y(s.y),r=S(STONE_R);
+function drawStone(s){let x=X(s.x),y=Y(s.y),r=S(STONE_R)*(s.born?Math.max(.2,easeOutBack(Math.min(1,(performance.now()-s.born)/260))):1);
  ctx.save();ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=S(8);ctx.shadowOffsetY=S(4);
  let g=ctx.createRadialGradient(x-r*.4,y-r*.4,r*.2,x,y,r);g.addColorStop(0,'#f4f8fc');g.addColorStop(.7,'#b9c9d8');g.addColorStop(1,'#7d93a9');
  ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.restore();
@@ -163,6 +172,11 @@ function draw(){geom();ctx.clearRect(0,0,W,H);
  ctx.fillStyle='rgba(7,25,44,.92)';ctx.beginPath();ctx.roundRect(W/2-330,H-64,660,48,14);ctx.fill();
  ctx.fillStyle='#fff';ctx.font='800 21px system-ui';ctx.textAlign='center';
  ctx.fillText('END '+Math.min(end,ENDS)+' / '+ENDS+'    RED '+score.red+'  –  '+score.yellow+' YELLOW    Hammer: '+(hammer==='red'?'YOU':'RIVAL')+'    Stones left '+(PER-thrown.red)+'–'+(PER-thrown.yellow),W/2,H-33);
+ ctx.textAlign='left';
+ for(let p of popups){let k=p.t/p.life,rise=easeOutCubic(Math.min(1,k*1.6))*46,sc=easeOutBack(Math.min(1,p.t*4));
+  ctx.save();ctx.globalAlpha=k<.7?1:1-(k-.7)/.3;ctx.translate(X(p.x),Y(p.y)-rise);ctx.scale(sc,sc);
+  ctx.font='900 '+(p.big?34:22)+'px system-ui';ctx.textAlign='center';
+  ctx.lineWidth=5;ctx.strokeStyle='rgba(7,25,44,.9)';ctx.strokeText(p.text,0,0);ctx.fillStyle=p.color;ctx.fillText(p.text,0,0);ctx.restore()}
  ctx.textAlign='left';
  if(state==='over'){ctx.fillStyle='rgba(7,25,44,.92)';ctx.beginPath();ctx.roundRect(W/2-300,92,600,64,16);ctx.fill();
   ctx.fillStyle='#ffd23f';ctx.font='900 30px system-ui';ctx.textAlign='center';
